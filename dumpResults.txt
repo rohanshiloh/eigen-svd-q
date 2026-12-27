@@ -1,0 +1,94 @@
+q 5 of 2026.10.23
+1 - by hand
+sym (2 1;1 2): values 3 and 1                           4.440892e-16    1e-15  PASS
+svd (3 4;0 5): values 3r5 and r5                        4.440892e-16    1e-14  PASS
+power iteration finds the first of them                            0    1e-13  PASS
+2 - the SVD
+U S V' = X, 40 x 8                                      2.220446e-15    1e-13  PASS
+U'U = I                                                 3.330669e-16    1e-13  PASS
+V'V = I                                                 8.881784e-16    1e-13  PASS
+S squared = eigenvalues of X'X (givens.q)               5.684342e-14    1e-11  PASS
+V = eigenvectors of X'X                                 2.706169e-15    1e-11  PASS
+wide matrix, 8 x 40                                     2.442491e-15    1e-13  PASS
+power iteration, top 3                                  1.776357e-15    1e-09  PASS
+columns 1e-9 apart: svd keeps the small one                        0    1e-06  PASS
+columns 1e-9 apart: X'X loses it entirely                          0        0  PASS
+3 - the yield curve
+shares sum to 1                                                    0    1e-14  PASS
+var(e) = eigenvalue, by direct projection               5.684342e-14    1e-11  PASS
+scores uncorrelated                                     1.707255e-15    1e-13  PASS
+three factors, share                                      0.00110112     0.01  PASS
+tenor level     slope       curvature  
+---------------------------------------
+1     0.3311807 0.5378247   0.3675946  
+2     0.3257    0.4012151   0.1884913  
+3     0.3300626 0.299687    -0.1082506 
+5     0.3345092 0.1072973   -0.3067206 
+7     0.3326027 -0.03266393 -0.4152573 
+10    0.333453  -0.1770143  -0.4520678 
+15    0.3365889 -0.3030183  -0.05099922
+20    0.3336817 -0.3766097  0.2295744  
+30    0.3419799 -0.4270716  0.5398521  
+share    0.8476462 0.09972903 0.01372592 0.007558892
+fly, 2s and 30s per unit of 10s   0.2963142 0.692858
+fly has no level or slope in it                         5.551115e-17    1e-13  PASS
+fly  vol      level        slope       
+---------------------------------------
+half 2.21491  -0.002761421 -0.4016796  
+pca  2.133188 3.708624e-16 1.437516e-15
+4 - factors and noise
+cleaned variances = sample variances                    5.329071e-15    1e-12  PASS
+band edge 2.203029   above it 7   above 1 26
+largest  24.40398 5.394718 3.367092 3.294615 2.962631 2.550636 2.274262 1.719744 1.626661
+pure noise: largest eigenvalue near the edge              0.03738451     0.05  PASS
+pure noise: largest 2.805267  smallest 0.1084402  above 1 42
+band, q = 1/2   0.08578644 2.914214
+factor   r2       
+------------------
+market   0.9998597
+value    0.9383388
+momentum 0.9631333
+sec0     0.9742975
+sec1     0.9720571
+sec2     0.9663977
+sec3     0.9771773
+model       first300  last300  
+-------------------------------
+statistical 0.4362493 0.4184209
+fundamental 0.406437  0.4249603
+backtest: cleaned beats sample                             0.8190131      0.9  PASS
+sample risk = truth / sqrt 1-q, in 5%                     0.00790795     0.05  PASS
+method  pred      vol       gross   
+------------------------------------
+sample  0.4204428 0.8239245 3.619696
+cleaned 0.5594879 0.674805  2.474961
+equal   1.028303  1.055675  1       
+truth   0.6047726 0.5872465 2.482447
+5 - dependent columns
+market and five sectors: rank 5 of 6                               0        0  PASS
+free direction is (1 -1 -1 -1 -1 -1)/r6                 3.330669e-16    1e-14  PASS
+same fit as the five sectors alone                      2.664535e-15    1e-13  PASS
+slide along it until sectors sum to 0                   4.440892e-16    1e-13  PASS
+and the fit has not moved                               4.440892e-16    1e-13  PASS
+pinv: X X+ X = X                                        5.551115e-16    1e-13  PASS
+col    shortest   sumzero   hhls         
+-----------------------------------------
+market 2.751449   3.301738  -5.722314e+14
+s0     1.083214   0.5329243 5.722314e+14 
+s1     1.875234   1.324944  5.722314e+14 
+s2     1.069029   0.5187397 5.722314e+14 
+s3     -0.6839184 -1.234208 5.722314e+14 
+s4     -0.5921101 -1.1424   5.722314e+14 
+6 - streaming
+20 batches: eigenvalues of the whole day                5.115908e-13    1e-11  PASS
+20 batches: eigenvectors, top 3                         8.326673e-16    1e-11  PASS
+the mean comes free                                     4.440892e-16    1e-13  PASS
+subscriber, table batches                               5.115908e-13    1e-11  PASS
+7 - timings, ms
+svd, 200 x 100             126
+clean, 200 x 100           117
+top 3 by power, 200 x 100  2
+pca, 1m x 9                55
+fold 1 curve, 1000 times   26
+live pca from R, 1000 times 480
+all passed
