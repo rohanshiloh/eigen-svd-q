@@ -1,5 +1,6 @@
-"""eig.q in NumPy, line for line, then checked against LAPACK. Prints the paper's figures; needs no q."""
-import json, sys
+"""eig.q in NumPy, line for line, then checked against LAPACK. Prints the paper's figures; needs no q.
+`python3 mirror.py real` repeats real.q on Kenneth French's files, using LAPACK throughout."""
+import io, json, os, sys, zipfile
 import numpy as np
 np.seterr(all='ignore')
 eye = np.eye
@@ -45,6 +46,12 @@ def center(C): return C-C.mean(1, keepdims=True)
 def z(C): c = center(np.asarray(C, float)); return c/np.sqrt((c*c).mean(1, keepdims=True))
 def sgn(V): return np.array([np.sign(v[np.argmax(abs(v))]) for v in V])
 def align(P, V): return V*np.where((P*V).sum(1) >= 0, 1., -1.)[:, None]
+def turn(P, V): U, _, W, _ = svd(V@P.T); return (U.T@W)@V
+def cosines(P, V): return svd(V@P.T)[1]
+def ridge(lam): return lambda s: s/(lam+s*s)
+def drop(k): return lambda s: (np.arange(len(s)) < k)/s
+def fit(C, y, g): U, S, V, _ = svd(C); return V.T@((U@y)*g(S))
+def tls(x, y): v = pca(np.array([x, y]))[1][-1]; return -v[0]/v[1]
 def rebuild(d, V): return V.T@(d[:, None]*V)
 def top(C, tol):
     v = C@C[np.argmax((C*C).sum(1))]; v /= np.sqrt(v@v); e, k = 1., 0
@@ -121,8 +128,42 @@ def walk(e, w, h):
         g.append([abs(x).sum() for x in W]); pr.append([x@m@x for x, m in zip(W, M)]); kept.append(c[1])
     return np.sqrt(np.mean(pr, 0)), [np.std(np.concatenate(x)) for x in r], np.mean(g, 0), kept
 
+# ---- real returns ----
+RAW = next((p for p in ("data/raw/", "../bayes-hmm/data/raw/") if os.path.isdir(p)), None)
+FF = dict(industry="49_Industry_Portfolios_daily", sizevalue="100_Portfolios_10x10_Daily")
+def french(z):
+    with zipfile.ZipFile(RAW+z+"_CSV.zip") as f: t = f.read(f.namelist()[0]).decode("latin1").splitlines()
+    h = next(i for i, x in enumerate(t) if x.startswith(",")); e = h+1
+    while e < len(t) and t[e][:8].strip().isdigit(): e += 1
+    X = np.loadtxt(io.StringIO("\n".join(t[h+1:e])), delimiter=","); X = X[X[:, 0] >= 19951201]; C = X[:, 1:].T
+    return X[:, 0].astype(int), C[~(C <= -99).any(1)]
+def shuffle(s, C): u = unif(s, C.size).reshape(C.shape); return np.array([c[np.argsort(x, kind='stable')] for c, x in zip(C, u)])
+def lclean(C):
+    n, T = C.shape; c = center(C); sd = np.sqrt((c*c).mean(1)); l, V = np.linalg.eigh(cov(C)/np.outer(sd, sd)); e = mp(n/T, 1-l[-1]/n)[1]
+    R = (V*np.where(l <= e, l[l <= e].mean(), l))@V.T; h = sd/np.sqrt(np.diag(R)); return R*np.outer(h, h), int((l > e).sum()), e, l[::-1]
+def real():
+    out = {}; g = lambda S: (lambda w: w/w.sum())(np.linalg.solve(S, np.ones(len(S))))
+    for name, z in FF.items():
+        d, C = french(z); n = len(C); print(name, C.shape, d[0], d[-1])
+        for T in (200, 1000):
+            X = C[:, -T:]; c = lclean(X); s = np.linalg.eigvalsh(np.corrcoef(shuffle(5, X)))[-1]
+            print(f"  band, {T} days: top {c[3][0]:.7g} edge {c[2]:.7g} above {c[1]} shuffled {s:.7g} edge for noise {mp(n/T, 1)[1]:.7g}"); out[f"{name}{T}"] = [c[2], c[1], s]
+        for w in ((100, 200, 500) if n < 90 else (200, 500)):
+            r = [[], [], []]; pr = []; gr = []; kept = []
+            for t in range(0, (C.shape[1]-w)//20*20, 20):
+                X, Y = C[:, t:t+w], C[:, t+w:t+w+20]; c = lclean(X); S = cov(X); W = [g(S), g(c[0]), np.ones(n)/n]
+                for i in range(3): r[i].append(W[i]@Y)
+                pr.append([x@m@x for x, m in zip(W, (S, c[0], S))]); gr.append([abs(x).sum() for x in W]); kept.append(c[1])
+            v = [float(np.concatenate(x).std()) for x in r]; p = np.sqrt(np.mean(pr, 0)); out[f"{name}w{w}"] = [p.tolist(), v]
+            print(f"  {w} days: promised", p, "realised", np.array(v), "gross", np.mean(gr, 0), "kept", np.mean(kept))
+    return out
+
 if __name__ == "__main__":
     np.set_printoptions(precision=7, suppress=True, linewidth=160); J = {}
+    if 'real' in sys.argv:
+        o = real()
+        if '--json' in sys.argv: json.dump(o, open('real.json', 'w'))
+        sys.exit()
     def ok(name, e, tol): print(f"{name:52s}{e:12.2e}  {'agrees' if e <= tol else 'DIFFERS'}"); return e <= tol
     good = True
     print("against LAPACK"); A = mat(3, 8, 40); U, S, V, k = svd(A); L = np.linalg.svd(A.T, full_matrices=False)
@@ -145,6 +186,7 @@ if __name__ == "__main__":
     J['curve'] = p[1][:3].tolist(); J['share'] = p[2].tolist(); w = fly(p); s3 = score(p, Y, 3)
     print("power steps", tops(center(Y), 4, 1e-12)[2])
     for u in ([.5, .5], w): f = Y[5]-u[0]*Y[1]-u[1]*Y[8]; print("fly", np.array(u), f.std(), [np.corrcoef(f, s)[0, 1] for s in s3])
+    print("30s on 10s, 10s on 30s inverted, orthogonal", np.cov(Y[5], Y[8])[0, 1]/np.var(Y[5], ddof=1), np.var(Y[8], ddof=1)/np.cov(Y[5], Y[8])[0, 1], tls(Y[5], Y[8]))
     print("uncentred, drift 20: first vector", pca(Y)[1][0][:3], sym((Y+np.linspace(20, 0, 9)[:, None])@(Y+np.linspace(20, 0, 9)[:, None]).T)[1][0])
     print("\nfactors and noise"); c = clean(X); print("edge", c[2], "kept", c[1], "above 1", (c[3] > 1).sum(), c[3][:9]); J['eq'] = c[3].tolist(); J['edge'] = c[2]; J['s2'] = 1-c[3][0]/100
     g = pca(z(mat(21, 100, 200)))[0]; print("noise", g[0], g[-1], (g > 1).sum(), mp(.5, 1)); J['noise'] = g.tolist()
@@ -152,6 +194,12 @@ if __name__ == "__main__":
     V7 = pca(e['ret'][:, :300])[1][:7]; print("fitted", [[fitted(b, e['ret'][:, s]) for s in (slice(0, 300), slice(300, 600))] for b in (V7, B)])
     W = walk(e, 200, 20); print("walk", *W, sep="\n"); J['walk'] = [list(map(float, W[0])), list(map(float, W[1]))]
     print("\ndependent columns"); y = e['ret'][:, 0]; r = ls(D, y, 1e-10); b0 = r[0]-r[3][0]*r[0][1:].sum()/r[3][0][1:].sum(); print(r[0], r[1]); print(b0); print(hhls(D, y))
+    Zc = center(curve(31, 1000)); Zx, Zy = np.delete(Zc, 5, 0), Zc[5]; H = Zx[:, :30]; bs = [fit(H, Zy[:30], u) for u in (lambda s: 1/s, ridge(200.), drop(3))]
+    good &= ok("ridge against its own equations", abs(bs[1]-np.linalg.solve(H@H.T+200*eye(8), H@Zy[:30])).max(), 1e-12)
+    for nm, v in zip(("all", "ridge", "three"), bs): print(nm, np.sqrt(v@v), np.sqrt(((Zy[:30]-v@H)**2).mean()), np.sqrt(((Zy[30:]-v@Zx[:, 30:])**2).mean()))
+    V1, V2 = [pca(e['ret'][:, s])[1][:7] for s in (slice(0, 300), slice(300, 600))]; Vt = turn(V1, V2)
+    a, _, b = np.linalg.svd(V1@V2.T); good &= ok("Procrustes against LAPACK", abs(Vt-a@b@V2).max(), 1e-12)
+    print("cosines", cosines(V1, V2)); print("before", abs((V1*V2).sum(1))); print("turned", (V1*Vt).sum(1))
     print("\nstreaming"); R = np.zeros((10, 10))
     for t in range(0, 500, 25): R = fold(1, R, Y[:, t:t+25])
     l = live(R); good &= ok("20 batches against one PCA", abs(l[2]-p[0]).max(), 1e-11)

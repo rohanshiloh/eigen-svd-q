@@ -10,6 +10,8 @@ system"l hh.q"; system"l givens.q";
 .eig.z:{c%sqrt avg each c*c:.eig.center x}                    / mean 0, variance 1, column by column
 .eig.sgn:{signum{x first idesc abs x}each x}                  / the sign of each vector's largest entry
 .eig.align:{[P;V] V*(-1 1f)0<=sum each P*V}                   / turn V to face the previous vectors P
+.eig.turn:{[P;V] f:.eig.svd V mmu flip P; (flip[f`U]mmu f`V)mmu V}  / Procrustes: rotate V's space to face P
+.eig.cosines:{[P;V] (.eig.svd V mmu flip P)`S}                / how far apart two spaces are: 1 is not at all
 .eig.rebuild:{[d;V] flip[V]mmu d*V}                           / V'DV: a matrix from its spectrum
 
 / ======================= the top few: power iteration, then deflation =======================
@@ -54,6 +56,13 @@ system"l hh.q"; system"l givens.q";
 .eig.pinv:{[C;tol] f:.eig.svd C; k:where .eig.keep[f;tol]; flip[f[`V]k]mmu(f[`U]k)%f[`S]k}
 .eig.ls:{[C;y;tol] f:.eig.svd C; r:.eig.keep[f;tol]; k:where r;
   `b`rank`cond`free!(flip[f[`V]k]mmu(f[`U;k]mmu"f"$y)%f[`S]k;count k;first[f`S]%last f`S;f[`V]where not r)}
+
+/ one regression, many estimators: g turns the singular values into the weight each direction gets
+.eig.ridge:{[lam;s] s%lam+s*s}                                / shrink every direction, the short ones most
+.eig.drop:{[k;s] (k>til count s)%s}                           / keep k directions as they are, drop the rest
+.eig.fit:{[C;y;g] f:.eig.svd C; flip[f`V]mmu(f[`U]mmu"f"$y)*g f`S}
+/ orthogonal regression: y = a + b x with noise in both. The line leaves out the direction of least variance.
+.eig.tls:{[x;y] v:last(.eig.pca(x;y))`vec; neg v[0]%v 1}
 
 / ======================= random matrix theory =======================
 .eig.mp:{[q;s2] s2*x*x:1+-1 1*sqrt q}                         / the Marchenko-Pastur band; q is N/T
@@ -106,10 +115,23 @@ system"l hh.q"; system"l givens.q";
 .lab.fitted:{[B;Y] H:flip[B]mmu .eig.pinv[B;1e-10]; sum[sum each x*x:H mmu Y]%sum sum each Y*Y}
 / 10s against 2s and 30s: wing weights that leave no level or slope in the fly, from the top two loadings
 .lab.fly:{[p] v:2#p`vec; .hh.ls[(v[;1];v[;8]);v[;5]]}
-/ walk forward: estimate on w days, hold for h. pred is the volatility each method promised itself
-.lab.walk:{[e;w;h] C:e`ret; T:count C 0; V:.lab.truth e; n:count C;
+/ walk forward: estimate on w days, hold for h. pred is the volatility each method promised itself.
+/ V is the true covariance when it is known, and () when it is not
+.lab.roll:{[C;w;h;V] T:count C 0; n:count C;
   one:{[C;V;w;h;n;t] X:C[;t+til w]; Y:C[;t+w+til h]; c:.eig.clean X; S:.eig.cov X;
-    M:(S;c`cov;S;V); W:(.eig.gmv S;.eig.gmv c`cov;n#1%n;.eig.gmv V);
+    M:(S;c`cov;S); W:(.eig.gmv S;.eig.gmv c`cov;n#1%n); if[count V;M,:enlist V;W,:enlist .eig.gmv V];
     (W mmu Y;sum each abs W;{x mmu y mmu x}'[W;M];c`kept)};
-  r:one[C;V;w;h;n]each h*til(T-w)div h;
-  ([]method:`sample`cleaned`equal`truth;pred:sqrt avg r[;2];vol:dev each raze each flip r[;0];gross:avg r[;1])}
+  r:one[C;V;w;h;n]peach h*til(T-w)div h; m:count r[0;1];
+  ([]method:m#`sample`cleaned`equal`truth;pred:sqrt avg r[;2];vol:dev each raze each flip r[;0];gross:avg r[;1];kept:m#avg r[;3])}
+.lab.walk:{[e;w;h] delete kept from .lab.roll[e`ret;w;h;.lab.truth e]}
+
+/ ======================= real returns: Ken French's daily files, which you download yourself =======
+.lab.raw:{x first where{0<count key hsym`$x}each x}("data/raw/";"../bayes-hmm/data/raw/")
+.lab.file:{[z] t:system"unzip -p ",.lab.raw,z,"_CSV.zip"; h:first where t like",*"; l:(h+1)_t; / the first table
+  l:(first where not l like"[12][0-9]*")#l; if["\r"=last first l;l:-1_'l]; X:(("J",(sum","=t h)#"F");",")0:l;
+  (X 0;`$trim each 1_","vs(t h)except"\r";1_X)}
+/ from December 1995, in percent; a portfolio with a missing day is left out, never filled
+.lab.french:{[z] f:.lab.file z; k:where 19951201<=f 0; X:f[2][;k]; ok:where not any each X<=-99; `date`name`ret!(f[0]k;f[1]ok;X ok)}
+.lab.ff:`ind`size!("49_Industry_Portfolios_daily";"100_Portfolios_10x10_Daily")
+/ put each column in its own random order: the tails stay, the correlations go
+.lab.shuffle:{[s;C] {x iasc y}'[C;(count C;count C 0)#.lab.unif[s;(count C)*count C 0]]}

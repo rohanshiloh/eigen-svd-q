@@ -40,6 +40,10 @@ fl:{[w] Y[5]-(w[0]*Y 1)+w[1]*Y 8}; s3:.eig.score[p;Y;3];
 .t.run["fly has no level or slope in it";{v:p`vec; .t.mx v[0 1;5]-(w[0]*v[0 1;1])+w[1]*v[0 1;8]};1e-13];
 .t.show ([]fly:`half`pca;vol:dev each(fl .5 .5;fl w);level:(fl[.5 .5]cor s3 0;fl[w]cor s3 0);slope:(fl[.5 .5]cor s3 1;fl[w]cor s3 1));
 
+hx:Y 5; hy:Y 8; b1:(hx cov hy)%var hx; b2:(hx cov hy)%var hy; h1:.eig.tls[hx;hy];
+.t.run["hedge: the two orthogonal ratios multiply to 1";{abs 1-h1*.eig.tls[hy;hx]};1e-13];
+.t.out"30s on 10s "," "sv(string b1;"  10s on 30s, inverted ";string 1%b2;"  orthogonal ";string h1);
+
 .t.out"4 - factors and noise";
 E:.lab.eq[11;100;600]; X:E[`ret][;til 200]; c:.eig.clean X;
 .t.run["cleaned variances = sample variances";{.t.mx(c[`cov]@'til 100)-(.eig.cov X)@'til 100};1e-12];
@@ -69,12 +73,23 @@ z0:first r`free; b0:r[`b]-z0*sum[1_r`b]%sum 1_z0;
 .t.run["pinv: X X+ X = X";{.t.mx D-flip flip[D]mmu .eig.pinv[D;1e-10]mmu flip D};1e-13];
 .t.show ([]col:`market`s0`s1`s2`s3`s4;shortest:r`b;sumzero:b0;hhls:.hh.ls[D;ret]);
 
+Z:.eig.center value flip .lab.curve[31;1000]; Zx:Z til[9]except 5; Zy:Z 5;
+g3:({1%x};.eig.ridge 200f;.eig.drop 3); bs:.eig.fit[Zx[;til 30];Zy til 30]each g3;
+.t.run["ridge by SVD = ridge by its own equations";{A:Zx[;til 30]; .t.mx(bs 1)-.hh.ls[(A mmu flip A)+200*.gv.eye 8;A mmu Zy til 30]};1e-10];
+.t.show ([]method:`all`ridge`three;size:sqrt sum each bs*bs;fit30:{sqrt avg v*v:Zy[til 30]-x mmu Zx[;til 30]}each bs;next970:{sqrt avg v*v:Zy[30+til 970]-x mmu Zx[;30+til 970]}each bs);
+
 .t.out"6 - streaming";
 R:.eig.fold[1f]/[.eig.new 9;{Y[;x]}each 25 cut til 500]; l:.eig.live R;
 .t.run["20 batches: eigenvalues of the whole day";{.t.mx p[`val]-l`val};1e-11];
 .t.run["20 batches: eigenvectors, top 3";{.t.mx(3#p`vec)-3#l`vec};1e-11];
 .t.run["the mean comes free";{.t.mx l[`mean]-avg each Y};1e-13];
 .t.run["subscriber, table batches";{.eig.cols:.lab.tcol; .eig.upd each 25 cut .lab.curve[7;500]; .t.mx p[`val]-.eig.now[]`val};1e-11];
+
+V1:7#.eig.pca[E[`ret][;til 300]]`vec; V2:7#.eig.pca[E[`ret][;300+til 300]]`vec; Vt:.eig.turn[V1;V2];
+.t.run["turned factors span the same space";{.t.mx(flip[V2]mmu V2)-flip[Vt]mmu Vt};1e-13];
+.t.run["and are still perpendicular";{.t.mx .gv.eye[7]-Vt mmu flip Vt};1e-13];
+.t.out"cosines between the spaces  "," "sv string .eig.cosines[V1;V2];
+.t.show ([]factor:1+til 7;before:abs sum each V1*V2;turned:sum each V1*Vt);
 
 .t.out"7 - timings, ms";
 tm:{string system"t:",string[y]," ",x};

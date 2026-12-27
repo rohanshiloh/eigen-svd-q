@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Kenneth French data: download it, do not redistribute it
+data/
+*_Industry_Portfolios*
+*_Portfolios_*x*
